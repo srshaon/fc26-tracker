@@ -4002,6 +4002,40 @@ body {
     animation: woFadeIn 0.4s ease 1.1s forwards;
   }
 }
+/* ========================================================= */
+/* 43. ACCURATE 1-TOURNAMENT RANK & OVR CHANGE PILLS         */
+/* ========================================================= */
+.fc-delta-pill {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 3px !important;
+  min-width: 26px !important;
+  padding: 2px 6px !important;
+  margin-top: 4px !important;
+  border-radius: 6px !important;
+  font-family: 'Rajdhani', var(--font-heading) !important;
+  font-size: 10.5px !important;
+  font-weight: 900 !important;
+  line-height: 1.1 !important;
+  letter-spacing: 0.4px !important;
+  white-space: nowrap !important;
+}
+.fc-delta-pill.is-up {
+  background: rgba(0, 230, 118, 0.16) !important;
+  color: #00e676 !important;
+  border: 1px solid rgba(0, 230, 118, 0.45) !important;
+}
+.fc-delta-pill.is-down {
+  background: rgba(255, 82, 82, 0.16) !important;
+  color: #ff5252 !important;
+  border: 1px solid rgba(255, 82, 82, 0.45) !important;
+}
+.fc-delta-pill.is-flat {
+  background: rgba(144, 164, 174, 0.14) !important;
+  color: #90a4ae !important;
+  border: 1px solid rgba(144, 164, 174, 0.28) !important;
+}
  
 </style>
 </head>
@@ -10391,6 +10425,409 @@ async function showNextUpClashModal(tid, data, match, container, activeGroupInde
   });
 
   walkoutObserver.observe(document.body, { childList: true, subtree: true });
+
+ /* ========================================================= */
+  /* 43. ACCURATE 1-TOURNAMENT RANK & OVR CHANGE ENGINE        */
+  /*     Compares Current Standings vs Standings Before the    */
+  /*     Single Newest Completed Tournament (Resets to "-" if  */
+  /*     Position or OVR Stayed Unchanged)                     */
+  /* ========================================================= */
+  window.__rankDeltaTournsCache = null;
+  window.__rankDeltaFetching = false;
+
+  function parseRankTournDateMs(t) {
+    if (typeof parseTournamentTrueTimestamp === "function") {
+      return parseTournamentTrueTimestamp(t);
+    }
+    if (!t) return 0;
+    const cleaned = String(t.dateStr || t.name || "")
+      .replace(/(\d{1,2})(st|nd|rd|th)\b/gi, "$1")
+      .replace(/\s+(Single Player|Tag Team|Regular|Multiple|Controller|Tournament).*$/i, "")
+      .trim();
+    const d = Date.parse(cleaned);
+    const c = typeof t.createdAt === "number" ? t.createdAt : 0;
+    return (!isNaN(d) && d > 0) ? (d + (c % 86400000) / 100000) : c;
+  }
+
+  function normalizeRankKey(rawName, isDuo) {
+    const clean = String(rawName || "")
+      .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F]/gu, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toUpperCase();
+    if (!clean) return "";
+    if (isDuo && clean.includes("&")) {
+      return clean.split("&").map(s => s.trim()).filter(Boolean).sort().join(" & ");
+    }
+    return clean;
+  }
+
+  function extractCleanPlayerNameFromCell(cell, isDuo) {
+    if (!cell) return "";
+    const clone = cell.cloneNode(true);
+    clone.querySelectorAll("img, svg, .player-avatar-circle, .player-avatar-placeholder, [class*='avatar'], .fut-badge").forEach(el => el.remove());
+    return normalizeRankKey(clone.textContent || "", isDuo);
+  }
+
+  function extractDeltaStatsFromTournament(t, isDuo) {
+    const map = {};
+    const ensure = (raw) => {
+      const k = normalizeRankKey(raw, isDuo);
+      if (!k || k.startsWith("TBD")) return null;
+      if (!map[k]) map[k] = { P: 0, W: 0, D: 0, L: 0, GF: 0, GA: 0, Champ: 0, RU: 0, SF: 0, QF: 0 };
+      return map[k];
+    };
+
+    const matches = typeof getAllScoredMatchesFromTournament === "function"
+      ? getAllScoredMatchesFromTournament(t)
+      : [];
+
+    matches.forEach(m => {
+      const sA = ensure(m.sideA);
+      const sB = ensure(m.sideB);
+      const gA = Number(m.scoreA) || 0;
+      const gB = Number(m.scoreB) || 0;
+      const winRaw = typeof matchWinnerName === "function"
+        ? matchWinnerName(m)
+        : (gA > gB ? m.sideA : (gB > gA ? m.sideB : null));
+
+      if (sA) { sA.P++; sA.GF += gA; sA.GA += gB; }
+      if (sB) { sB.P++; sB.GF += gB; sB.GA += gA; }
+
+      if (!winRaw) {
+        if (sA) sA.D++;
+        if (sB) sB.D++;
+      } else if (winRaw === m.sideA) {
+        if (sA) sA.W++;
+        if (sB) sB.L++;
+      } else {
+        if (sB) sB.W++;
+        if (sA) sA.L++;
+      }
+    });
+
+    // Highest knockout stage reached (Champ > RU > SF > QF/Pre-SF)
+    const winKey = normalizeRankKey(t.winner, isDuo);
+    const ruKey = normalizeRankKey(t.runnerUp, isDuo);
+    if (winKey) { const wObj = ensure(winKey); if (wObj) wObj.Champ = 1; }
+    if (ruKey && ruKey !== winKey) { const rObj = ensure(ruKey); if (rObj) rObj.RU = 1; }
+
+    const assigned = new Set([winKey, ruKey].filter(Boolean));
+    const stages = (t.knockout && Array.isArray(t.knockout.stages)) ? t.knockout.stages : [];
+
+    if (stages.length >= 2) {
+      const semiStage = stages[stages.length - 2];
+      (semiStage.matches || []).forEach(m => {
+        [m.sideA, m.sideB].forEach(side => {
+          const k = normalizeRankKey(side, isDuo);
+          if (k && !k.startsWith("TBD") && !assigned.has(k)) {
+            const obj = ensure(k);
+            if (obj) obj.SF = 1;
+            assigned.add(k);
+          }
+        });
+      });
+    }
+
+    if (stages.length >= 3) {
+      const qfStage = stages[stages.length - 3];
+      (qfStage.matches || []).forEach(m => {
+        [m.sideA, m.sideB].forEach(side => {
+          const k = normalizeRankKey(side, isDuo);
+          if (k && !k.startsWith("TBD") && !assigned.has(k)) {
+            const obj = ensure(k);
+            if (obj) obj.QF = 1;
+            assigned.add(k);
+          }
+        });
+      });
+    }
+
+    return map;
+  }
+
+  function aggregateTournsListStats(tournList, isDuo) {
+    const totals = {};
+    tournList.forEach(t => {
+      const part = extractDeltaStatsFromTournament(t, isDuo);
+      Object.entries(part).forEach(([k, v]) => {
+        if (!totals[k]) totals[k] = { P: 0, W: 0, D: 0, L: 0, GF: 0, GA: 0, Champ: 0, RU: 0, SF: 0, QF: 0 };
+        const dst = totals[k];
+        dst.P += v.P; dst.W += v.W; dst.D += v.D; dst.L += v.L;
+        dst.GF += v.GF; dst.GA += v.GA;
+        dst.Champ += v.Champ; dst.RU += v.RU; dst.SF += v.SF; dst.QF += v.QF;
+      });
+    });
+    return totals;
+  }
+
+  function estimateCompositeOvr(s) {
+    if (!s || s.P <= 0) return 65;
+    const ppg = (s.W * 3 + s.D) / s.P;
+    const gdp = (s.GF - s.GA) / s.P;
+    const raw = 66 + (ppg * 8.2) + Math.max(-4, Math.min(8, gdp * 1.8)) + (s.Champ * 1.5);
+    return Math.min(95, Math.max(60, Math.round(raw)));
+  }
+
+  function replaceCellDeltaBadge(cell, direction, labelText) {
+    if (!cell) return;
+    const pattern = /^(-|—|–|0|[▲▼△▽↑↓]\s*[+-]?\d*)$/;
+
+    // Find the outermost existing arrow/dash badge inside this cell
+    let targetEl = null;
+    const candidates = [...cell.querySelectorAll("span, div, small")];
+    for (const el of candidates) {
+      const txt = (el.textContent || "").trim();
+      if (txt && pattern.test(txt)) {
+        // Ensure it isn't the parent containing the rank/OVR number too
+        targetEl = el;
+        break;
+      }
+    }
+
+    const cls = direction > 0 ? "fc-delta-pill is-up" : (direction < 0 ? "fc-delta-pill is-down" : "fc-delta-pill is-flat");
+    const newBadge = document.createElement("span");
+    newBadge.className = cls;
+    newBadge.textContent = labelText;
+
+    if (targetEl) {
+      targetEl.replaceWith(newBadge);
+    } else {
+      cell.appendChild(document.createElement("br"));
+      cell.appendChild(newBadge);
+    }
+  }
+
+  async function loadTournsForRankDelta(forceRefresh) {
+    if (window.__rankDeltaFetching) return;
+    if (!forceRefresh && window.__rankDeltaTournsCache) {
+      applyAccurateRankingDeltasToDOM();
+      return;
+    }
+    window.__rankDeltaFetching = true;
+    try {
+      const snap = await getDocs(query(collection(db, "tournaments"), where("status", "==", "completed")));
+      const list = [];
+      snap.forEach(d => list.push({ id: d.id, ...d.data() }));
+      list.sort((a, b) => parseRankTournDateMs(b) - parseRankTournDateMs(a));
+      window.__rankDeltaTournsCache = list;
+      applyAccurateRankingDeltasToDOM();
+    } catch (e) {
+      console.warn("Rankings 1-tournament delta load skipped:", e);
+    } finally {
+      window.__rankDeltaFetching = false;
+    }
+  }
+
+  function applyAccurateRankingDeltasToDOM() {
+    const viewArea = document.getElementById("viewArea");
+    if (!viewArea) return;
+
+    const heading = viewArea.querySelector("h2");
+    if (!heading || !heading.textContent.toUpperCase().includes("RANKINGS")) return;
+
+    const table = viewArea.querySelector("table");
+    if (!table) return;
+    const tbody = table.querySelector("tbody");
+    const ths = [...table.querySelectorAll("thead th")];
+    if (!tbody || ths.length < 4) return;
+
+    const allCompleted = window.__rankDeltaTournsCache;
+    if (!allCompleted) {
+      loadTournsForRankDelta(false);
+      return;
+    }
+
+    // Build column index map from header labels
+    const colIdx = {};
+    ths.forEach((th, i) => {
+      const lbl = (th.textContent || "").trim().toLowerCase();
+      if (lbl === "#" || lbl === "rank") colIdx.rank = i;
+      else if (lbl === "player" || lbl === "duo" || lbl === "team" || lbl === "name") colIdx.name = i;
+      else if (lbl === "ovr") colIdx.ovr = i;
+      else if (lbl === "p") colIdx.p = i;
+      else if (lbl === "w") colIdx.w = i;
+      else if (lbl === "d") colIdx.d = i;
+      else if (lbl === "l") colIdx.l = i;
+      else if (lbl === "gf") colIdx.gf = i;
+      else if (lbl === "ga") colIdx.ga = i;
+      else if (lbl === "gd") colIdx.gd = i;
+      else if (lbl === "champ" || lbl === "titles") colIdx.champ = i;
+      else if (lbl === "ru") colIdx.ru = i;
+      else if (lbl === "sf") colIdx.sf = i;
+      else if (lbl === "qf") colIdx.qf = i;
+      else if (lbl === "score" || lbl === "pts") colIdx.score = i;
+    });
+
+    if (colIdx.rank === undefined || colIdx.name === undefined) return;
+
+    const rows = [...tbody.querySelectorAll("tr")];
+    if (rows.length === 0) return;
+
+    // Identify active Rankings tab
+    const isPlacementTab = colIdx.score !== undefined && colIdx.ru !== undefined;
+    const firstRowName = extractCleanPlayerNameFromCell(rows[0].children[colIdx.name], true);
+    const activeTabBtn = [...viewArea.querySelectorAll("button")].find(b =>
+      b.classList.contains("active") || /rgb\(0,\s*230,\s*118\)|#00e676/i.test(getComputedStyle(b).backgroundColor)
+    );
+    const isDuoTab = firstRowName.includes("&") || (activeTabBtn && /duo|tag/i.test(activeTabBtn.textContent || ""));
+
+    const modeTourns = isDuoTab
+      ? allCompleted.filter(t => t.format === "tagteam" && t.subMode === "multi")
+      : allCompleted.filter(t => t.format === "single");
+
+    const latestId = modeTourns[0] ? modeTourns[0].id : "none";
+    const renderKey = `${isDuoTab ? "duo" : (isPlacementTab ? "place" : "wins")}_${latestId}_${rows.length}`;
+    if (tbody.dataset.oneTournDeltaKey === renderKey) return;
+    tbody.dataset.oneTournDeltaKey = renderKey;
+
+    // If fewer than 2 completed tournaments exist, everyone is stable ("-")
+    if (modeTourns.length < 2) {
+      rows.forEach(tr => {
+        replaceCellDeltaBadge(tr.children[colIdx.rank], 0, "-");
+        if (colIdx.ovr !== undefined) replaceCellDeltaBadge(tr.children[colIdx.ovr], 0, "-");
+      });
+      return;
+    }
+
+    const latestTourn = modeTourns[0];
+    const priorTourns = modeTourns.slice(1);
+    const latestDeltaMap = extractDeltaStatsFromTournament(latestTourn, isDuoTab);
+    const currOvrStatsMap = aggregateTournsListStats(modeTourns, isDuoTab);
+    const prevOvrStatsMap = aggregateTournsListStats(priorTourns, isDuoTab);
+
+    const numVal = (tr, idx) => {
+      if (idx === undefined || !tr.children[idx]) return 0;
+      const m = (tr.children[idx].textContent || "").match(/-?\d+/);
+      return m ? parseInt(m[0], 10) : 0;
+    };
+
+    const parsedRows = rows.map((tr, i) => {
+      const key = extractCleanPlayerNameFromCell(tr.children[colIdx.name], isDuoTab);
+      const d = latestDeltaMap[key] || { P: 0, W: 0, D: 0, L: 0, GF: 0, GA: 0, Champ: 0, RU: 0, SF: 0, QF: 0 };
+
+      const currW = numVal(tr, colIdx.w);
+      const currD = numVal(tr, colIdx.d);
+      const currL = numVal(tr, colIdx.l);
+      const currGF = numVal(tr, colIdx.gf);
+      const currGA = numVal(tr, colIdx.ga);
+      const currChamp = numVal(tr, colIdx.champ);
+      const currRU = numVal(tr, colIdx.ru);
+      const currSF = numVal(tr, colIdx.sf);
+      const currQF = numVal(tr, colIdx.qf);
+      const currScore = numVal(tr, colIdx.score);
+      const currOVR = colIdx.ovr !== undefined ? numVal(tr, colIdx.ovr) : 0;
+
+      const prevW = Math.max(0, currW - d.W);
+      const prevD = Math.max(0, currD - d.D);
+      const prevL = Math.max(0, currL - d.L);
+      const prevGF = Math.max(0, currGF - d.GF);
+      const prevGA = Math.max(0, currGA - d.GA);
+      const prevGD = prevGF - prevGA;
+      const prevChamp = Math.max(0, currChamp - d.Champ);
+      const prevRU = Math.max(0, currRU - d.RU);
+      const prevSF = Math.max(0, currSF - d.SF);
+      const prevQF = Math.max(0, currQF - d.QF);
+      const prevScore = isPlacementTab
+        ? Math.max(0, currScore - (d.W + d.Champ * 5 + d.RU * 3 + d.SF * 2 + d.QF))
+        : prevW;
+
+      const hadPriorHistory = Boolean(prevOvrStatsMap[key] && prevOvrStatsMap[key].P > 0);
+      const playedInLatest = d.P > 0;
+
+      return {
+        tr, key, currRank: i + 1, currOVR,
+        prevW, prevD, prevL, prevGF, prevGA, prevGD,
+        prevChamp, prevRU, prevSF, prevQF, prevScore,
+        hadPriorHistory, playedInLatest
+      };
+    });
+
+    // Rank everyone by their exact stats immediately BEFORE the single newest tournament
+    const prevSorted = [...parsedRows].sort((a, b) => {
+      // Debutants (no history prior to latest tournament) go below established players
+      if (a.hadPriorHistory !== b.hadPriorHistory) return a.hadPriorHistory ? -1 : 1;
+
+      if (isPlacementTab) {
+        return (b.prevScore - a.prevScore)
+          || (b.prevChamp - a.prevChamp)
+          || (b.prevRU - a.prevRU)
+          || (b.prevW - a.prevW)
+          || (a.currRank - b.currRank);
+      }
+
+      if (isDuoTab && colIdx.score !== undefined) {
+        return (b.prevScore - a.prevScore) || (b.prevW - a.prevW) || (b.prevGD - a.prevGD) || (a.currRank - b.currRank);
+      }
+
+      return (b.prevW - a.prevW)
+        || (b.prevD - a.prevD)
+        || (a.prevL - b.prevL)
+        || (b.prevGD - a.prevGD)
+        || (b.prevGF - a.prevGF)
+        || (a.currRank - b.currRank);
+    });
+
+    const prevRankMap = {};
+    prevSorted.forEach((item, idx) => {
+      prevRankMap[item.key] = idx + 1;
+    });
+
+    // Apply updated 1-tournament Rank & OVR indicators to every row
+    parsedRows.forEach(item => {
+      // 1. Rank Change Badge (# column)
+      if (!item.hadPriorHistory) {
+        replaceCellDeltaBadge(item.tr.children[colIdx.rank], 0, "-");
+      } else {
+        const diff = prevRankMap[item.key] - item.currRank;
+        if (diff > 0) {
+          replaceCellDeltaBadge(item.tr.children[colIdx.rank], 1, `\u25B2 +${diff}`);
+        } else if (diff < 0) {
+          replaceCellDeltaBadge(item.tr.children[colIdx.rank], -1, `\u25BC ${diff}`);
+        } else {
+          replaceCellDeltaBadge(item.tr.children[colIdx.rank], 0, "-");
+        }
+      }
+
+      // 2. OVR Change Badge (OVR column)
+      if (colIdx.ovr !== undefined) {
+        if (!item.playedInLatest || !item.hadPriorHistory) {
+          // Didn't play in the newest tournament (or brand-new debut) -> OVR unchanged
+          replaceCellDeltaBadge(item.tr.children[colIdx.ovr], 0, "-");
+        } else {
+          const estCurr = estimateCompositeOvr(currOvrStatsMap[item.key]);
+          const estPrev = estimateCompositeOvr(prevOvrStatsMap[item.key]);
+          const ovrDiff = estCurr - estPrev;
+          if (ovrDiff > 0) {
+            replaceCellDeltaBadge(item.tr.children[colIdx.ovr], 1, "\u25B2");
+          } else if (ovrDiff < 0) {
+            replaceCellDeltaBadge(item.tr.children[colIdx.ovr], -1, "\u25BC");
+          } else {
+            replaceCellDeltaBadge(item.tr.children[colIdx.ovr], 0, "-");
+          }
+        }
+      }
+    });
+  }
+
+  // Watch for Rankings tab renders & automatically apply fresh 1-tournament deltas
+  const rankDeltaObserver = new MutationObserver(() => {
+    const viewArea = document.getElementById("viewArea");
+    if (!viewArea) return;
+    const heading = viewArea.querySelector("h2");
+    if (heading && heading.textContent.toUpperCase().includes("RANKINGS") && viewArea.querySelector("table tbody tr")) {
+      applyAccurateRankingDeltasToDOM();
+    }
+  });
+  rankDeltaObserver.observe(document.body, { childList: true, subtree: true });
+
+  // Refresh Rankings baseline whenever a new tournament finishes live
+  setTimeout(() => loadTournsForRankDelta(true), 1200);
+  setInterval(() => {
+    if (document.visibilityState !== "hidden" && currentView === "rankings") {
+      loadTournsForRankDelta(true);
+    }
+  }, 15000);
  
 </script>
 
