@@ -4036,6 +4036,177 @@ body {
   color: #90a4ae !important;
   border: 1px solid rgba(144, 164, 174, 0.28) !important;
 }
+/* ========================================================= */
+/* 44. INDIVIDUAL HONORS 3D BACKLIT TROPHY SHELF (OPTION 2) */
+/* ========================================================= */
+.fc-individual-honors-section {
+  margin-top: 18px;
+  background: rgba(10, 16, 26, 0.7);
+  border: 1.5px solid rgba(255, 255, 255, 0.1);
+  border-radius: 14px;
+  padding: 16px;
+  box-shadow: 
+    0 12px 30px rgba(0, 0, 0, 0.8),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.fc-honors-heading {
+  font-family: 'Rajdhani', var(--font-heading);
+  font-size: 15px;
+  font-weight: 900;
+  color: #ffffff;
+  letter-spacing: 1.8px;
+  text-transform: uppercase;
+  text-align: center;
+  margin-bottom: 14px;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.fc-shelf-case {
+  background: linear-gradient(180deg, rgba(7, 12, 22, 0.85) 0%, rgba(3, 5, 10, 0.95) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+  padding: 12px 8px;
+  position: relative;
+  overflow: hidden;
+  box-shadow: 
+    inset 0 0 16px rgba(0, 0, 0, 0.9),
+    0 4px 12px rgba(0, 0, 0, 0.4);
+}
+
+/* Backlit glass case glow and lines */
+.fc-shelf-case::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 0%, rgba(255, 255, 255, 0.03) 0%, transparent 70%);
+  pointer-events: none;
+}
+
+.fc-shelf-row {
+  display: flex;
+  justify-content: space-around;
+  align-items: flex-end;
+  gap: 8px;
+  position: relative;
+  z-index: 2;
+}
+
+.fc-shelf-spot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex: 1;
+  text-align: center;
+  position: relative;
+}
+
+/* 3D trophy halos and pedestals */
+.fc-pedestal-3d {
+  width: 72px;
+  height: 12px;
+  border-radius: 50%;
+  position: relative;
+  margin-top: 10px;
+  margin-bottom: 6px;
+  transform: preserve-3d;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.8);
+}
+
+/* Golden Boot Amber/Gold Backlight */
+.fc-pedestal-3d.boot-gold {
+  background: radial-gradient(ellipse at center, #ffe082 0%, #ffb300 70%, #ff8f00 100%);
+  border: 1px solid rgba(255, 215, 64, 0.5);
+  box-shadow: 
+    0 0 18px rgba(255, 143, 0, 0.65), 
+    0 0 32px rgba(255, 215, 64, 0.35);
+}
+
+/* Golden Glove Cyan/Electric Backlight */
+.fc-pedestal-3d.glove-cyan {
+  background: radial-gradient(ellipse at center, #80deea 0%, #00acc1 70%, #00838f 100%);
+  border: 1px solid rgba(0, 229, 255, 0.5);
+  box-shadow: 
+    0 0 18px rgba(0, 131, 143, 0.65), 
+    0 0 32px rgba(0, 229, 255, 0.35);
+}
+
+.fc-pedestal-lip {
+  position: absolute;
+  top: -4px;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  border-bottom: 2px solid rgba(255, 255, 255, 0.25);
+  pointer-events: none;
+}
+
+/* Silhouette overlay if locked */
+.fc-pedestal-3d.is-locked {
+  background: radial-gradient(ellipse at center, #37474f 0%, #263238 80%, #1a237e 100%) !important;
+  border-color: rgba(255, 255, 255, 0.08) !important;
+  box-shadow: none !important;
+  opacity: 0.25;
+}
+
+/* 3D trophy images/effects */
+.fc-trophy-display {
+  font-size: 38px;
+  line-height: 1;
+  filter: drop-shadow(0 0 12px rgba(255, 215, 64, 0.6));
+  animation: floatTrophy 3.5s ease-in-out infinite alternate;
+  z-index: 3;
+}
+.fc-trophy-display.glove-glow {
+  filter: drop-shadow(0 0 12px rgba(0, 229, 255, 0.6));
+  animation: floatTrophy 3.5s ease-in-out infinite alternate-reverse;
+}
+.fc-trophy-display.is-locked {
+  filter: grayscale(1) brightness(0.2) drop-shadow(0 0 0 transparent) !important;
+  animation: none !important;
+  opacity: 0.15;
+}
+
+@keyframes floatTrophy {
+  0% { transform: translateY(0px) scale(1); }
+  100% { transform: translateY(-5px) scale(1.03); }
+}
+
+.fc-honor-badge-title {
+  font-family: 'Teko', var(--font-heading);
+  font-size: 15.5px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  color: #fff8e1;
+  margin-top: 4px;
+  line-height: 1.1;
+}
+.fc-honor-badge-title.glove-lbl {
+  color: #e0f7fa;
+}
+
+.fc-honor-count-big {
+  color: var(--color-primary, #ffd740);
+  font-size: 18.5px;
+  margin-right: 2px;
+}
+.fc-honor-count-big.glove-count {
+  color: #00e5ff;
+}
+
+.fc-honor-breakdown {
+  font-family: 'Rajdhani', var(--font-heading);
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #90a4ae;
+  letter-spacing: 0.5px;
+  margin-top: 1px;
+}
  
 </style>
 </head>
@@ -11151,6 +11322,149 @@ async function showNextUpClashModal(tid, data, match, container, activeGroupInde
       loadTournsForRankDelta(true);
     }
   }, 15000);
+/* ========================================================= */
+  /* 44. LIVE-CALCULATED INDIVIDUAL HONORS SHELF               */
+  /*     Excludes Group Teams. Counts ties. Splits Solo/Duo    */
+  /* ========================================================= */
+  
+  function calculateIndividualHonors(playerKey, allTournaments) {
+    const results = {
+      boot: { count: 0, solo: 0, duo: 0 },
+      glove: { count: 0, solo: 0, duo: 0 }
+    };
+
+    const searchStr = String(playerKey || "").trim().toUpperCase();
+    if (!searchStr) return results;
+
+    const completed = (allTournaments || []).filter(
+      t => t.status === "completed" && !(t.format === "tagteam" && t.subMode === "regular")
+    );
+
+    completed.forEach(t => {
+      const isDuo = t.format === "tagteam" && t.subMode === "multi";
+
+      // Calculate Golden Boot winner for this tournament on the fly
+      if (typeof computeUniversalGoldenBoot === "function") {
+        try {
+          const bootWinner = computeUniversalGoldenBoot(t);
+          if (bootWinner && bootWinner.name) {
+            const winners = String(bootWinner.name)
+              .toUpperCase()
+              .split("&")
+              .map(n => n.trim())
+              .filter(Boolean);
+
+            if (winners.includes(searchStr)) {
+              results.boot.count++;
+              if (isDuo) results.boot.duo++;
+              else results.boot.solo++;
+            }
+          }
+        } catch (e) {}
+      }
+
+      // Calculate Golden Gloves winner for this tournament on the fly
+      if (typeof computeGoldenGlove === "function") {
+        try {
+          const gloveWinner = computeGoldenGlove(t);
+          if (gloveWinner && gloveWinner.name) {
+            const winners = String(gloveWinner.name)
+              .toUpperCase()
+              .split("&")
+              .map(n => n.trim())
+              .filter(Boolean);
+
+            if (winners.includes(searchStr)) {
+              results.glove.count++;
+              if (isDuo) results.glove.duo++;
+              else results.glove.solo++;
+            }
+          }
+        } catch (e) {}
+      }
+    });
+
+    return results;
+  }
+
+  function render3DTrophyShelf(playerKey, allTournaments) {
+    const honors = calculateIndividualHonors(playerKey, allTournaments);
+    
+    const hasBoot = honors.boot.count > 0;
+    const hasGlove = honors.glove.count > 0;
+
+    return `
+      <div class="fc-individual-honors-section" id="playerHonorsCase">
+        <div class="fc-honors-heading">
+          &#127941; INDIVIDUAL HONORS &#127941;
+        </div>
+        <div class="fc-shelf-case">
+          <div class="fc-shelf-row">
+            
+            <!-- Left: Golden Boot (Gold/Amber Halo) -->
+            <div class="fc-shelf-spot">
+              <div class="fc-trophy-display ${hasBoot ? '' : 'is-locked'}">&#128095;</div>
+              <div class="fc-pedestal-3d boot-gold ${hasBoot ? '' : 'is-locked'}">
+                <div class="fc-pedestal-lip"></div>
+              </div>
+              <div class="fc-honor-badge-title">
+                <span class="fc-honor-count-big">${honors.boot.count}x</span> GOLDEN BOOT
+              </div>
+              <div class="fc-honor-breakdown">
+                (${honors.boot.solo} Solo &bull; ${honors.boot.duo} Duo)
+              </div>
+            </div>
+
+            <!-- Right: Golden Glove (Cyan Halo) -->
+            <div class="fc-shelf-spot">
+              <div class="fc-trophy-display glove-glow ${hasGlove ? '' : 'is-locked'}">&#129508;</div>
+              <div class="fc-pedestal-3d glove-cyan ${hasGlove ? '' : 'is-locked'}">
+                <div class="fc-pedestal-lip"></div>
+              </div>
+              <div class="fc-honor-badge-title glove-lbl">
+                <span class="fc-honor-count-big glove-count">${honors.glove.count}x</span> GOLDEN GLOVE
+              </div>
+              <div class="fc-honor-breakdown">
+                (${honors.glove.solo} Solo &bull; ${honors.glove.duo} Duo)
+              </div>
+            </div>
+
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  /* Automatically inject Shelf into Player views / Modals dynamically */
+  const honorsObserver = new MutationObserver(() => {
+    // Look for active player details card or modal viewport (e.g. viewArea on Player views)
+    const viewArea = document.getElementById("viewArea");
+    if (!viewArea) return;
+
+    // Detect profile page or player cards loaded
+    const pTitle = viewArea.querySelector("h2");
+    const container = viewArea.querySelector(".player-profile-view, .profile-card, .player-stats-section, .profile-details");
+    
+    if (pTitle && container && !document.getElementById("playerHonorsCase")) {
+      const pName = pTitle.textContent.replace(/🏆|Profile|Stats/gi, "").trim();
+      
+      if (pName && pName.length > 1 && window.__rankDeltaTournsCache) {
+        const shelfHTML = render3DTrophyShelf(pName, window.__rankDeltaTournsCache);
+        
+        // Find best mounting target in the profile markup
+        const h2Sibling = container.querySelector(".section-divider, .trophy-cabinet, .trophy-case, .recent-matches") 
+                       || container.children[container.children.length - 1];
+                       
+        if (h2Sibling) {
+          h2Sibling.insertAdjacentHTML("beforebegin", shelfHTML);
+        } else {
+          container.insertAdjacentHTML("beforeend", shelfHTML);
+        }
+      }
+    }
+  });
+
+  honorsObserver.observe(document.body, { childList: true, subtree: true });
  
 </script>
 
