@@ -9789,8 +9789,251 @@ async function showNextUpClashModal(tid, data, match, container, activeGroupInde
     `;
   }
 
-  /* 5. Sky Sports Lower-Third Live Wire Ticker */
-  function buildAndMountLiveWireTicker(singleCompleted, liveTourns) {
+  /* 5. Sky Sports Lower-Third Live Wire Ticker (10-Slot DB: 5 Latest Single + 5 Latest Duo) */
+  window.__lastLiveWireSignature = "";
+  window.__liveWireSyncBusy = false;
+
+  // Extract pure calendar date integer (YYYYMMDD) with NO time-of-day, for exact same-date tie-breaking
+  function getTournamentCalendarInfo(t) {
+    if (!t) return { dayNum: 0, createdMs: 0, prettyDate: "Recent Date" };
+
+    let createdMs = 0;
+    if (typeof t.createdAt === "number") {
+      createdMs = t.createdAt;
+    } else if (t.createdAt && typeof t.createdAt.toMillis === "function") {
+      createdMs = t.createdAt.toMillis();
+    } else if (t.createdAt) {
+      const cParsed = Date.parse(String(t.createdAt));
+      if (!isNaN(cParsed)) createdMs = cParsed;
+    }
+
+    const fallbackYear = createdMs ? new Date(createdMs).getFullYear() : new Date().getFullYear();
+    const rawStr = String(t.dateStr || t.name || "");
+    const strippedMode = rawStr
+      .replace(/\s+(Single Player|Tag Team|Tag-Team|Regular|Multiple|Multi|Duo|Controller|Tournament).*$/i, "")
+      .trim();
+
+    // Clean ordinal suffixes (1st, 2nd, 3rd, 7th, 8th, 31st) for reliable Date parsing
+    let parseable = strippedMode.replace(/(\d{1,2})(st|nd|rd|th)\b/gi, "$1").trim();
+    if (parseable && !/\b20\d{2}\b/.test(parseable)) {
+      parseable = `${parseable} ${fallbackYear}`;
+    }
+
+    const parsedMs = Date.parse(parseable);
+    let dateObj = null;
+    if (!isNaN(parsedMs) && parsedMs > 0) {
+      dateObj = new Date(parsedMs);
+    } else if (createdMs > 0) {
+      dateObj = new Date(createdMs);
+    }
+
+    const dayNum = dateObj
+      ? (dateObj.getFullYear() * 10000 + (dateObj.getMonth() + 1) * 100 + dateObj.getDate())
+      : 0;
+
+    // Pretty short date like "3rd Oct" or "8th Nov"
+    let prettyDate = strippedMode.replace(/\s*\b20\d{2}\b/g, "").trim();
+    if (!prettyDate && dateObj) {
+      const day = dateObj.getDate();
+      const suffix = (day % 10 === 1 && day !== 11) ? "st"
+        : (day % 10 === 2 && day !== 12) ? "nd"
+        : (day % 10 === 3 && day !== 13) ? "rd" : "th";
+      const mon = dateObj.toLocaleString("en-US", { month: "short" });
+      prettyDate = `${day}${suffix} ${mon}`;
+    }
+
+    return { dayNum, createdMs, prettyDate: prettyDate || "Recent Date" };
+  }
+
+  // Kept for compatibility with other sections (Rankings / Broadcast)
+  function parseTournamentTrueTimestamp(t) {
+    const info = getTournamentCalendarInfo(t);
+    return (info.dayNum * 10000000000000) + (info.createdMs || 0);
+  }
+
+  // Locate the Final match object inside a completed tournament
+  function findFinalMatchForLiveWire(t) {
+    const stages = (t.knockout && Array.isArray(t.knockout.stages)) ? t.knockout.stages : [];
+    if (stages.length > 0) {
+      const lastStage = stages[stages.length - 1];
+      if (lastStage && Array.isArray(lastStage.matches) && lastStage.matches.length > 0) {
+        const finalM = lastStage.matches[0];
+        if (finalM && finalM.scoreA !== null && finalM.scoreB !== null) return finalM;
+      }
+    }
+    const allScored = typeof getAllScoredMatchesFromTournament === "function"
+      ? getAllScoredMatchesFromTournament(t)
+      : [];
+    for (let i = allScored.length - 1; i >= 0; i--) {
+      const m = allScored[i];
+      if (
+        (m.sideA === t.winner && m.sideB === t.runnerUp) ||
+        (m.sideB === t.winner && m.sideA === t.runnerUp)
+      ) {
+        return m;
+      }
+    }
+    return null;
+  }
+
+  // Build the exact 5 Live Wire notification items for a completed Single or Duo tournament
+  function buildFiveLiveWireItemsForTournament(t, modeType) {
+    const cal = getTournamentCalendarInfo(t);
+    const modeLabel = modeType === "duo" ? "Tag Team Duo" : "Single Player";
+    const items = [];
+
+    // 1. Tournament Name & Date
+    items.push({
+      tag: modeType === "duo" ? "[LAST DUO]" : "[LAST SINGLE]",
+      text: `Last ${modeLabel} Tournament was played on ${cal.prettyDate}.`
+    });
+
+    // 2. Champion, Runner-Up, Goal Margin & Final Score (including Penalty Shootout handling)
+    const winner = t.winner || "Champion";
+    const runnerUp = t.runnerUp || "the runner-up";
+    const finalMatch = findFinalMatchForLiveWire(t);
+    let champText = `Champion: ${winner} defeated ${runnerUp} to claim the trophy.`;
+
+    if (finalMatch) {
+      const sA = Number(finalMatch.scoreA) || 0;
+      const sB = Number(finalMatch.scoreB) || 0;
+      const winIsA = (finalMatch.sideA === winner) || (sA > sB && finalMatch.sideB !== winner);
+      const wScore = winIsA ? sA : sB;
+      const lScore = winIsA ? sB : sA;
+      const diff = Math.abs(wScore - lScore);
+
+      if (diff > 0) {
+        const gWord = diff === 1 ? "goal" : "goals";
+        champText = `Champion: ${winner} beat ${runnerUp} by ${diff} ${gWord} [${wScore}-${lScore}].`;
+      } else {
+        const rawPenA = finalMatch.penA ?? finalMatch.pensA ?? finalMatch.penaltyA ?? null;
+        const rawPenB = finalMatch.penB ?? finalMatch.pensB ?? finalMatch.penaltyB ?? null;
+        if (rawPenA !== null && rawPenB !== null && rawPenA !== "" && rawPenB !== "") {
+          const wPen = winIsA ? rawPenA : rawPenB;
+          const lPen = winIsA ? rawPenB : rawPenA;
+          champText = `Champion: ${winner} beat ${runnerUp} on penalties [${wScore}-${lScore}, ${wPen}-${lPen} pens].`;
+        } else {
+          champText = `Champion: ${winner} beat ${runnerUp} on penalties [${wScore}-${lScore}].`;
+        }
+      }
+    }
+    items.push({ tag: "[CHAMPION &#127942;]", text: champText });
+
+    // 3. Golden Boot Winner
+    const boot = typeof computeUniversalGoldenBoot === "function" ? computeUniversalGoldenBoot(t) : null;
+    if (boot && boot.name) {
+      const goalWord = boot.goals === 1 ? "Goal" : "Goals";
+      const bootText = boot.isJoint
+        ? `Golden Boot Winners were ${boot.name} with a mammoth ${boot.goals} ${goalWord} each.`
+        : `Golden Boot Winner was ${boot.name} with a mammoth ${boot.goals} ${goalWord}.`;
+      items.push({ tag: "[GOLDEN BOOT &#128095;]", text: bootText });
+    } else {
+      items.push({
+        tag: "[GOLDEN BOOT &#128095;]",
+        text: `${winner} led the attack throughout the ${cal.prettyDate} ${modeLabel} Tournament.`
+      });
+    }
+
+    // 4. Golden Glove Winner
+    const glove = typeof computeGoldenGlove === "function" ? computeGoldenGlove(t) : null;
+    if (glove && glove.name) {
+      const subText = String(glove.sub || "");
+      const hasCleanSheets = /clean sheet/i.test(subText) && !/^0\s+clean/i.test(subText);
+      const gloveText = hasCleanSheets
+        ? `${glove.name} kept the most Clean Sheets & won the Golden Gloves (${subText}).`
+        : `${glove.name} won the Golden Gloves with the tightest defense (${subText || "Lowest GA/Match"}).`;
+      items.push({ tag: "[GOLDEN GLOVES &#129508;]", text: gloveText });
+    } else {
+      items.push({
+        tag: "[GOLDEN GLOVES &#129508;]",
+        text: `${winner} locked down the defense on the way to the ${cal.prettyDate} title.`
+      });
+    }
+
+    // 5. Upset of the Night OR Thriller of the Tournament
+    const upset = typeof computeUpsetOfTheNight === "function" ? computeUpsetOfTheNight(t) : null;
+    if (upset && upset.name) {
+      const isUpset = /upset/i.test(upset.title || "");
+      items.push({
+        tag: isUpset ? "[UPSET OF THE NIGHT &#9889;]" : "[THRILLER OF THE TOURNAMENT &#128293;]",
+        text: `${upset.name} — ${upset.sub}.`
+      });
+    } else {
+      // Fallback: find the highest-scoring / closest thriller match from the tournament
+      const scored = typeof getAllScoredMatchesFromTournament === "function"
+        ? getAllScoredMatchesFromTournament(t)
+        : [];
+      let thriller = null;
+      let bestDrama = -1;
+      scored.forEach(m => {
+        const gA = Number(m.scoreA) || 0;
+        const gB = Number(m.scoreB) || 0;
+        const total = gA + gB;
+        const closeBonus = Math.abs(gA - gB) <= 1 ? 6 : 0;
+        if (total + closeBonus > bestDrama) {
+          bestDrama = total + closeBonus;
+          thriller = m;
+        }
+      });
+      if (thriller) {
+        items.push({
+          tag: "[THRILLER OF THE TOURNAMENT &#128293;]",
+          text: `${thriller.sideA} ${thriller.scoreA}-${thriller.scoreB} ${thriller.sideB} was the biggest thriller of the tournament.`
+        });
+      } else {
+        items.push({
+          tag: "[TOURNAMENT HIGHLIGHT &#9889;]",
+          text: `${winner} outlasted the entire field in the ${cal.prettyDate} ${modeLabel} showdown.`
+        });
+      }
+    }
+
+    return {
+      tournamentId: t.id || "",
+      mode: modeType,
+      dateStr: cal.prettyDate,
+      dayNum: cal.dayNum,
+      createdMs: cal.createdMs,
+      items: items.slice(0, 5)
+    };
+  }
+
+  // Read the 10-slot Live Wire record from Firestore ("liveWire/latestFeed")
+  async function readStoredLiveWireFeed() {
+    try {
+      const directSnap = await getDoc(doc(db, "liveWire", "latestFeed"));
+      if (directSnap.exists()) return { docId: directSnap.id, data: directSnap.data() };
+    } catch (e) {}
+
+    try {
+      const colSnap = await getDocs(collection(db, "liveWire"));
+      if (!colSnap.empty) {
+        const first = colSnap.docs[0];
+        return { docId: first.id, data: first.data() };
+      }
+    } catch (e) {}
+
+    return { docId: null, data: null };
+  }
+
+  // Save ONLY the 2 slots (5 Single + 5 Duo = max 10 items) into Firestore
+  async function writeStoredLiveWireFeed(existingDocId, feedPayload) {
+    try {
+      if (typeof setDoc === "function") {
+        await setDoc(doc(db, "liveWire", existingDocId || "latestFeed"), feedPayload);
+      } else if (existingDocId && typeof updateDoc === "function") {
+        await updateDoc(doc(db, "liveWire", existingDocId), feedPayload);
+      } else if (typeof addDoc === "function") {
+        await addDoc(collection(db, "liveWire"), feedPayload);
+      }
+    } catch (e) {
+      // Non-admin spectators simply read without write errors
+      console.warn("Live Wire DB write skipped:", e.message || e);
+    }
+  }
+
+  // Render strictly 5 items from whichever stored slot has the latest date (Single wins ties)
+  function mountLiveWireFeedToBar(feedData) {
     let bar = document.getElementById("liveWireTickerBar");
     if (!bar) {
       bar = document.createElement("div");
@@ -9799,41 +10042,121 @@ async function showNextUpClashModal(tid, data, match, container, activeGroupInde
       document.body.appendChild(bar);
     }
 
-    const headlines = [];
-    if (singleCompleted && singleCompleted.length > 0) {
-      const latest = singleCompleted[singleCompleted.length - 1];
-      if (latest && latest.winner) {
-        headlines.push(`<span class="ticker-item"><span class="ticker-tag">[CHAMPION]</span>${latest.winner} claimed the ${latest.name} trophy over ${latest.runnerUp || "the field"}!</span>`);
-      }
-      const upset = latest ? computeUpsetOfTheNight(latest) : null;
-      if (upset) {
-        headlines.push(`<span class="ticker-item"><span class="ticker-tag">[UPSET ALERT &#9889;]</span>${upset.name} &mdash; ${upset.sub}!</span>`);
-      }
-    }
-    if (liveTourns && liveTourns.length > 0) {
-      liveTourns.forEach(lt => {
-        headlines.push(`<span class="ticker-item"><span class="ticker-tag">[LIVE NOW &#128308;]</span>${lt.name} is underway on the pitch!</span>`);
-      });
-    }
-    if (window.__playerStreaksCache) {
-      Object.entries(window.__playerStreaksCache).forEach(([pName, status]) => {
-        if (status === "fire") {
-          headlines.push(`<span class="ticker-item"><span class="ticker-tag">[BREAKING &#128293;]</span>${pName} extends winning streak to 3+ matches!</span>`);
-        }
-      });
-    }
-    if (headlines.length === 0) {
-      headlines.push(`<span class="ticker-item"><span class="ticker-tag">[LIVE WIRE]</span>FC26 Tracker Broadcast Online &bull; All OVR Ratings &amp; Records Synced!</span>`);
+    const singleSlot = feedData && feedData.single && Array.isArray(feedData.single.items) ? feedData.single : null;
+    const duoSlot = feedData && feedData.duo && Array.isArray(feedData.duo.items) ? feedData.duo : null;
+
+    let chosenSlot = null;
+    if (singleSlot && duoSlot) {
+      // Same calendar date tie-breaker: Single Player ALWAYS wins when singleSlot.dayNum >= duoSlot.dayNum
+      chosenSlot = duoSlot.dayNum > singleSlot.dayNum ? duoSlot : singleSlot;
+    } else {
+      chosenSlot = singleSlot || duoSlot;
     }
 
+    const activeItems = chosenSlot ? chosenSlot.items.slice(0, 5) : [];
+    const headlines = activeItems.length > 0
+      ? activeItems.map(item =>
+          `<span class="ticker-item"><span class="ticker-tag">${item.tag}</span>${item.text}</span>`
+        )
+      : [`<span class="ticker-item"><span class="ticker-tag">[LIVE WIRE]</span>FC26 Tracker Broadcast Online &bull; Waiting for Completed Single or Duo Tournament!</span>`];
+
+    const signature = headlines.join("|");
+    if (window.__lastLiveWireSignature === signature && bar.querySelector(".live-wire-scroll")) {
+      return;
+    }
+    window.__lastLiveWireSignature = signature;
+
+    const durationSec = Math.max(42, headlines.length * 10);
     bar.innerHTML = `
       <div class="live-wire-badge"><span class="live-wire-dot"></span>LIVE WIRE -</div>
       <div class="live-wire-track">
-        <div class="live-wire-scroll">${headlines.join("")}</div>
+        <div class="live-wire-scroll" style="animation-duration:${durationSec}s;">${headlines.join("")}</div>
       </div>
     `;
   }
 
+  async function refreshLiveWireFromFirestore() {
+    if (window.__liveWireSyncBusy) return;
+    window.__liveWireSyncBusy = true;
+
+    try {
+      const [storedRes, tournsSnap] = await Promise.all([
+        readStoredLiveWireFeed(),
+        getDocs(query(collection(db, "tournaments"), where("status", "==", "completed")))
+      ]);
+
+      const completed = [];
+      tournsSnap.forEach(d => completed.push({ id: d.id, ...d.data() }));
+
+      // Sort helper: newest calendar date first, then createdAt tie-breaker within same format
+      const sortNewest = (a, b) => {
+        const ca = getTournamentCalendarInfo(a);
+        const cb = getTournamentCalendarInfo(b);
+        return (cb.dayNum - ca.dayNum) || (cb.createdMs - ca.createdMs);
+      };
+
+      const completedSingle = completed.filter(t => t.format === "single").sort(sortNewest);
+      const completedDuo = completed.filter(t => t.format === "tagteam" && t.subMode === "multi").sort(sortNewest);
+
+      // Keep global single-player cache sorted oldest-to-newest for H2H/streaks
+      window.__completedSingleTournaments = [...completedSingle].reverse();
+
+      const latestSingle = completedSingle[0] || null;
+      const latestDuo = completedDuo[0] || null;
+
+      const stored = storedRes.data || {};
+      const SCHEMA_VER = 2;
+
+      let nextSingleSlot = stored.single || null;
+      let nextDuoSlot = stored.duo || null;
+      let needsDbUpdate = stored.schemaVersion !== SCHEMA_VER;
+
+      // Replace ONLY the Single slot when a newer completed Single Player tournament exists
+      if (latestSingle && (!nextSingleSlot || nextSingleSlot.tournamentId !== latestSingle.id || stored.schemaVersion !== SCHEMA_VER)) {
+        nextSingleSlot = buildFiveLiveWireItemsForTournament(latestSingle, "single");
+        needsDbUpdate = true;
+      }
+
+      // Replace ONLY the Duo slot when a newer completed Tag-Team Duo tournament exists
+      if (latestDuo && (!nextDuoSlot || nextDuoSlot.tournamentId !== latestDuo.id || stored.schemaVersion !== SCHEMA_VER)) {
+        nextDuoSlot = buildFiveLiveWireItemsForTournament(latestDuo, "duo");
+        needsDbUpdate = true;
+      }
+
+      const finalFeedPayload = {
+        schemaVersion: SCHEMA_VER,
+        single: nextSingleSlot,
+        duo: nextDuoSlot,
+        updatedAt: Date.now()
+      };
+
+      if (needsDbUpdate && (nextSingleSlot || nextDuoSlot)) {
+        await writeStoredLiveWireFeed(storedRes.docId, finalFeedPayload);
+      }
+
+      mountLiveWireFeedToBar(finalFeedPayload);
+    } catch (e) {
+      console.warn("Live Wire sync skipped:", e);
+    } finally {
+      window.__liveWireSyncBusy = false;
+    }
+  }
+
+  function buildAndMountLiveWireTicker() {
+    refreshLiveWireFromFirestore();
+  }
+
+  // Keep Live Wire synced automatically when a tournament completes
+  if (!window.__liveWireIntervalBound) {
+    window.__liveWireIntervalBound = true;
+    setTimeout(refreshLiveWireFromFirestore, 900);
+    setInterval(() => {
+      if (document.visibilityState !== "hidden") {
+        refreshLiveWireFromFirestore();
+      }
+    }, 15000);
+  }
+ 
   /* 6. Fancy Horizontal One-Row-Per-Tournament Champions (Correctly Reads Each Format Label) */
   function enhanceHomeCommandCenter() {
     if (currentView !== "home") return;
