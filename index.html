@@ -11323,61 +11323,91 @@ async function showNextUpClashModal(tid, data, match, container, activeGroupInde
     }
   }, 15000);
 /* ========================================================= */
-  /* 44. LIVE-CALCULATED INDIVIDUAL HONORS SHELF               */
-  /*     Excludes Group Teams. Counts ties. Splits Solo/Duo    */
   /* ========================================================= */
-  
+  /* 44. LIVE-CALCULATED INDIVIDUAL HONORS SHELF (#recordsBody)*/
+  /*     Excludes Group Teams • Counts Ties • Solo / Duo Split */
+  /* ========================================================= */
+  window.__honorsFetchPending = false;
+
+  function normalizeHonorName(raw) {
+    return String(raw || "")
+      .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F]/gu, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toUpperCase();
+  }
+
+  function extractHonorWinnerNames(rawStr) {
+    return String(rawStr || "")
+      .split(/\s*(?:&|,|\/|\+|\band\b)\s*/i)
+      .map(normalizeHonorName)
+      .filter(Boolean);
+  }
+
+  function buildKnownPlayersSet(allTournaments) {
+    const set = new Set();
+    (allTournaments || []).forEach(t => {
+      if (t.winner) extractHonorWinnerNames(t.winner).forEach(n => set.add(n));
+      if (t.runnerUp) extractHonorWinnerNames(t.runnerUp).forEach(n => set.add(n));
+      const matches = typeof getAllScoredMatchesFromTournament === "function"
+        ? getAllScoredMatchesFromTournament(t)
+        : (Array.isArray(t.matches) ? t.matches : []);
+      matches.forEach(m => {
+        if (m.sideA) extractHonorWinnerNames(m.sideA).forEach(n => set.add(n));
+        if (m.sideB) extractHonorWinnerNames(m.sideB).forEach(n => set.add(n));
+      });
+    });
+    return set;
+  }
+
   function calculateIndividualHonors(playerKey, allTournaments) {
     const results = {
-      boot: { count: 0, solo: 0, duo: 0 },
-      glove: { count: 0, solo: 0, duo: 0 }
+      boot: { count: 0, solo: 0, duo: 0, history: [] },
+      glove: { count: 0, solo: 0, duo: 0, history: [] }
     };
 
-    const searchStr = String(playerKey || "").trim().toUpperCase();
-    if (!searchStr) return results;
+    const target = normalizeHonorName(playerKey);
+    if (!target) return results;
 
+    // Exclude Group Teams (tagteam + regular)
     const completed = (allTournaments || []).filter(
       t => t.status === "completed" && !(t.format === "tagteam" && t.subMode === "regular")
     );
 
     completed.forEach(t => {
       const isDuo = t.format === "tagteam" && t.subMode === "multi";
+      const modeTag = isDuo ? "Duo" : "Solo";
+      const dateLbl = String(t.dateStr || t.name || "Tournament")
+        .replace(/\s+(Single Player|Tag Team|Tag-Team|Regular|Multiple|Multi|Duo|Controller|Tournament).*$/i, "")
+        .trim();
 
-      // Calculate Golden Boot winner for this tournament on the fly
+      // Golden Boot (auto-calculated; ties award +1 to each winner with no "joint" label)
       if (typeof computeUniversalGoldenBoot === "function") {
         try {
           const bootWinner = computeUniversalGoldenBoot(t);
           if (bootWinner && bootWinner.name) {
-            const winners = String(bootWinner.name)
-              .toUpperCase()
-              .split("&")
-              .map(n => n.trim())
-              .filter(Boolean);
-
-            if (winners.includes(searchStr)) {
+            const winners = extractHonorWinnerNames(bootWinner.name);
+            if (winners.includes(target)) {
               results.boot.count++;
               if (isDuo) results.boot.duo++;
               else results.boot.solo++;
+              results.boot.history.push(`${dateLbl} • ${modeTag} (${bootWinner.goals || 0} Goals)`);
             }
           }
         } catch (e) {}
       }
 
-      // Calculate Golden Gloves winner for this tournament on the fly
+      // Golden Gloves (auto-calculated; ties award +1 to each winner)
       if (typeof computeGoldenGlove === "function") {
         try {
           const gloveWinner = computeGoldenGlove(t);
           if (gloveWinner && gloveWinner.name) {
-            const winners = String(gloveWinner.name)
-              .toUpperCase()
-              .split("&")
-              .map(n => n.trim())
-              .filter(Boolean);
-
-            if (winners.includes(searchStr)) {
+            const winners = extractHonorWinnerNames(gloveWinner.name);
+            if (winners.includes(target)) {
               results.glove.count++;
               if (isDuo) results.glove.duo++;
               else results.glove.solo++;
+              results.glove.history.push(`${dateLbl} • ${modeTag} (${gloveWinner.sub || "Best Defense"})`);
             }
           }
         } catch (e) {}
@@ -11389,22 +11419,27 @@ async function showNextUpClashModal(tid, data, match, container, activeGroupInde
 
   function render3DTrophyShelf(playerKey, allTournaments) {
     const honors = calculateIndividualHonors(playerKey, allTournaments);
-    
     const hasBoot = honors.boot.count > 0;
     const hasGlove = honors.glove.count > 0;
 
+    const bootListHtml = honors.boot.history.length > 0
+      ? honors.boot.history.map(h => `<div style="padding:3px 0; border-bottom:1px solid rgba(255,215,64,0.12);">${h}</div>`).join("")
+      : `<div style="opacity:0.65;">No Golden Boot awards yet.</div>`;
+
+    const gloveListHtml = honors.glove.history.length > 0
+      ? honors.glove.history.map(h => `<div style="padding:3px 0; border-bottom:1px solid rgba(0,229,255,0.12);">${h}</div>`).join("")
+      : `<div style="opacity:0.65;">No Golden Gloves awards yet.</div>`;
+
     return `
-      <div class="fc-individual-honors-section" id="playerHonorsCase">
+      <div class="fc-individual-honors-section" id="playerHonorsCase" data-player-key="${normalizeHonorName(playerKey)}">
         <div class="fc-honors-heading">
           &#127941; INDIVIDUAL HONORS &#127941;
         </div>
         <div class="fc-shelf-case">
           <div class="fc-shelf-row">
-            
-            <!-- Left: Golden Boot (Gold/Amber Halo) -->
-            <div class="fc-shelf-spot">
-              <div class="fc-trophy-display ${hasBoot ? '' : 'is-locked'}">&#128095;</div>
-              <div class="fc-pedestal-3d boot-gold ${hasBoot ? '' : 'is-locked'}">
+            <div class="fc-shelf-spot" data-honor-toggle="boot" style="cursor:pointer;" title="Tap to view Golden Boot tournaments">
+              <div class="fc-trophy-display ${hasBoot ? "" : "is-locked"}">&#128095;</div>
+              <div class="fc-pedestal-3d boot-gold ${hasBoot ? "" : "is-locked"}">
                 <div class="fc-pedestal-lip"></div>
               </div>
               <div class="fc-honor-badge-title">
@@ -11415,10 +11450,9 @@ async function showNextUpClashModal(tid, data, match, container, activeGroupInde
               </div>
             </div>
 
-            <!-- Right: Golden Glove (Cyan Halo) -->
-            <div class="fc-shelf-spot">
-              <div class="fc-trophy-display glove-glow ${hasGlove ? '' : 'is-locked'}">&#129508;</div>
-              <div class="fc-pedestal-3d glove-cyan ${hasGlove ? '' : 'is-locked'}">
+            <div class="fc-shelf-spot" data-honor-toggle="glove" style="cursor:pointer;" title="Tap to view Golden Gloves tournaments">
+              <div class="fc-trophy-display glove-glow ${hasGlove ? "" : "is-locked"}">&#129508;</div>
+              <div class="fc-pedestal-3d glove-cyan ${hasGlove ? "" : "is-locked"}">
                 <div class="fc-pedestal-lip"></div>
               </div>
               <div class="fc-honor-badge-title glove-lbl">
@@ -11428,44 +11462,171 @@ async function showNextUpClashModal(tid, data, match, container, activeGroupInde
                 (${honors.glove.solo} Solo &bull; ${honors.glove.duo} Duo)
               </div>
             </div>
+          </div>
 
+          <div id="fcHonorsBootDrawer" style="display:none; margin-top:10px; padding:8px 10px; background:rgba(255,215,64,0.08); border:1px solid rgba(255,215,64,0.3); border-radius:8px; font-size:11.5px; color:#fff8e1; text-align:left;">
+            <div style="font-weight:900; color:#ffd740; margin-bottom:4px; letter-spacing:0.6px;">GOLDEN BOOT HISTORY</div>
+            ${bootListHtml}
+          </div>
+
+          <div id="fcHonorsGloveDrawer" style="display:none; margin-top:10px; padding:8px 10px; background:rgba(0,229,255,0.08); border:1px solid rgba(0,229,255,0.3); border-radius:8px; font-size:11.5px; color:#e0f7fa; text-align:left;">
+            <div style="font-weight:900; color:#00e5ff; margin-bottom:4px; letter-spacing:0.6px;">GOLDEN GLOVE HISTORY</div>
+            ${gloveListHtml}
           </div>
         </div>
       </div>
     `;
   }
 
-  /* Automatically inject Shelf into Player views / Modals dynamically */
-  const honorsObserver = new MutationObserver(() => {
-    // Look for active player details card or modal viewport (e.g. viewArea on Player views)
-    const viewArea = document.getElementById("viewArea");
-    if (!viewArea) return;
+  function detectSelectedProfilePlayer(viewArea, recordsBody, knownPlayers) {
+    // 1. Check any player dropdown (<select>) in Records
+    const selects = [...viewArea.querySelectorAll("select")];
+    for (const sel of selects) {
+      const opt = sel.options && sel.options[sel.selectedIndex];
+      const valNorm = normalizeHonorName(sel.value);
+      const txtNorm = normalizeHonorName(opt ? opt.textContent : "");
+      if (knownPlayers.has(valNorm)) return valNorm;
+      if (knownPlayers.has(txtNorm)) return txtNorm;
 
-    // Detect profile page or player cards loaded
-    const pTitle = viewArea.querySelector("h2");
-    const container = viewArea.querySelector(".player-profile-view, .profile-card, .player-stats-section, .profile-details");
-    
-    if (pTitle && container && !document.getElementById("playerHonorsCase")) {
-      const pName = pTitle.textContent.replace(/🏆|Profile|Stats/gi, "").trim();
-      
-      if (pName && pName.length > 1 && window.__rankDeltaTournsCache) {
-        const shelfHTML = render3DTrophyShelf(pName, window.__rankDeltaTournsCache);
-        
-        // Find best mounting target in the profile markup
-        const h2Sibling = container.querySelector(".section-divider, .trophy-cabinet, .trophy-case, .recent-matches") 
-                       || container.children[container.children.length - 1];
-                       
-        if (h2Sibling) {
-          h2Sibling.insertAdjacentHTML("beforebegin", shelfHTML);
-        } else {
-          container.insertAdjacentHTML("beforeend", shelfHTML);
-        }
+      // Also detect player dropdown even if newly selected player has 0 completed tournaments
+      const opts = [...(sel.options || [])];
+      const matchesInSelect = opts.filter(o =>
+        knownPlayers.has(normalizeHonorName(o.value)) || knownPlayers.has(normalizeHonorName(o.textContent))
+      ).length;
+      if (matchesInSelect >= 2 && (valNorm || txtNorm)) {
+        return valNorm || txtNorm;
       }
     }
-  });
 
+    // 2. Check active player pill/button in Records
+    const activeBtns = [...viewArea.querySelectorAll("button.active, .active, [aria-selected='true']")];
+    for (const b of activeBtns) {
+      const n = normalizeHonorName(b.textContent);
+      if (knownPlayers.has(n)) return n;
+    }
+
+    // 3. Check player header / avatar inside #recordsBody (above "Recent form")
+    const imgs = [...recordsBody.querySelectorAll("img[alt]")];
+    for (const img of imgs) {
+      const altNorm = normalizeHonorName(img.getAttribute("alt"));
+      if (knownPlayers.has(altNorm)) return altNorm;
+    }
+
+    const textEls = [...recordsBody.querySelectorAll("h2, h3, h4, strong, .player-name, [class*='name']")];
+    for (const el of textEls) {
+      const n = normalizeHonorName(el.textContent);
+      if (knownPlayers.has(n)) return n;
+    }
+
+    // Fallback for brand-new player with 0 completed tournaments
+    if (imgs.length > 0) {
+      const fallbackAlt = normalizeHonorName(imgs[0].getAttribute("alt"));
+      if (fallbackAlt && fallbackAlt.length >= 2) return fallbackAlt;
+    }
+    return "";
+  }
+
+  async function ensureHonorsTournamentsLoaded() {
+    if (window.__rankDeltaTournsCache && window.__rankDeltaTournsCache.length > 0) {
+      return window.__rankDeltaTournsCache;
+    }
+    if (window.__honorsFetchPending) return null;
+    window.__honorsFetchPending = true;
+    try {
+      const snap = await getDocs(query(collection(db, "tournaments"), where("status", "==", "completed")));
+      const list = [];
+      snap.forEach(d => list.push({ id: d.id, ...d.data() }));
+      if (typeof parseRankTournDateMs === "function") {
+        list.sort((a, b) => parseRankTournDateMs(b) - parseRankTournDateMs(a));
+      }
+      window.__rankDeltaTournsCache = list;
+      return list;
+    } catch (e) {
+      console.warn("Honors tournaments load skipped:", e);
+      return null;
+    } finally {
+      window.__honorsFetchPending = false;
+    }
+  }
+
+  function tryMountPlayerHonorsShelf() {
+    const viewArea = document.getElementById("viewArea");
+    const recordsBody = document.getElementById("recordsBody");
+    if (!viewArea || !recordsBody) return;
+
+    // Confirm we are on the Player Profile sub-view inside #recordsBody
+    const bodyText = (recordsBody.textContent || "").toLowerCase();
+    const isPlayerProfileView =
+      bodyText.includes("recent form") ||
+      bodyText.includes("tournament participation") ||
+      bodyText.includes("single player match stats");
+    if (!isPlayerProfileView) return;
+
+    const allTourns = window.__rankDeltaTournsCache;
+    if (!allTourns) {
+      ensureHonorsTournamentsLoaded().then(loaded => {
+        if (loaded) tryMountPlayerHonorsShelf();
+      });
+      return;
+    }
+
+    const knownPlayers = buildKnownPlayersSet(allTourns);
+    const playerKey = detectSelectedProfilePlayer(viewArea, recordsBody, knownPlayers);
+    if (!playerKey) return;
+
+    const existing = document.getElementById("playerHonorsCase");
+    if (existing && existing.dataset.playerKey === playerKey) return;
+    if (existing) existing.remove();
+
+    const shelfHTML = render3DTrophyShelf(playerKey, allTourns);
+
+    // Place right after existing Trophy Cabinet if present, otherwise right above "Recent form"
+    const trophyBox = recordsBody.querySelector(".trophy-cabinet, .trophy-shelf, [id*='trophy' i], [class*='trophy' i]");
+    if (trophyBox) {
+      trophyBox.insertAdjacentHTML("afterend", shelfHTML);
+    } else {
+      const recentHeading = [...recordsBody.querySelectorAll("h1, h2, h3, h4")].find(h =>
+        /recent form|tournament participation/i.test(h.textContent || "")
+      );
+      let anchor = recentHeading;
+      while (anchor && anchor.parentElement && anchor.parentElement !== recordsBody) {
+        anchor = anchor.parentElement;
+      }
+      if (anchor) {
+        anchor.insertAdjacentHTML("beforebegin", shelfHTML);
+      } else {
+        recordsBody.insertAdjacentHTML("afterbegin", shelfHTML);
+      }
+    }
+
+    // Wire up tap-to-expand drawers on the Golden Boot & Golden Glove pedestals
+    const mounted = document.getElementById("playerHonorsCase");
+    if (mounted) {
+      mounted.querySelector("[data-honor-toggle='boot']")?.addEventListener("click", () => {
+        const b = mounted.querySelector("#fcHonorsBootDrawer");
+        const g = mounted.querySelector("#fcHonorsGloveDrawer");
+        if (g) g.style.display = "none";
+        if (b) b.style.display = b.style.display === "none" ? "block" : "none";
+      });
+      mounted.querySelector("[data-honor-toggle='glove']")?.addEventListener("click", () => {
+        const b = mounted.querySelector("#fcHonorsBootDrawer");
+        const g = mounted.querySelector("#fcHonorsGloveDrawer");
+        if (b) b.style.display = "none";
+        if (g) g.style.display = g.style.display === "none" ? "block" : "none";
+      });
+    }
+  }
+
+  const honorsObserver = new MutationObserver(() => {
+    tryMountPlayerHonorsShelf();
+  });
   honorsObserver.observe(document.body, { childList: true, subtree: true });
- 
+
+  document.addEventListener("change", (e) => {
+    if (e.target && e.target.closest("#viewArea")) {
+      setTimeout(tryMountPlayerHonorsShelf, 120);
+    }
+  }); 
 </script>
 
 </body>
