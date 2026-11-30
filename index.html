@@ -11800,8 +11800,35 @@ function getRealGoldenBootSVG() {
   }); 
 
 /* ========================================================= */
-  /* 45. SYNC RECORD CARDS WITH JOINT GOLDEN BOOT/GLOVE COUNTS */
   /* ========================================================= */
+  /* 45. SYNC RECORD CARDS: JOINT AWARDS + LATEST DUO TIEBREAK */
+  /* ========================================================= */
+  function getRecordTournDateParts(t) {
+    if (typeof getTournamentCalendarInfo === "function") {
+      const info = getTournamentCalendarInfo(t);
+      return { dayNum: info.dayNum || 0, createdMs: info.createdMs || 0 };
+    }
+    let createdMs = 0;
+    if (typeof t.createdAt === "number") createdMs = t.createdAt;
+    else if (t.createdAt && typeof t.createdAt.toMillis === "function") createdMs = t.createdAt.toMillis();
+
+    const cleaned = String(t.dateStr || t.name || "")
+      .replace(/(\d{1,2})(st|nd|rd|th)\b/gi, "$1")
+      .replace(/\s+(Single Player|Tag Team|Tag-Team|Regular|Multiple|Multi|Duo|Controller|Tournament).*$/i, "")
+      .trim();
+    const parsed = Date.parse(cleaned);
+    const dObj = !isNaN(parsed) && parsed > 0 ? new Date(parsed) : (createdMs ? new Date(createdMs) : null);
+    const dayNum = dObj
+      ? (dObj.getFullYear() * 10000 + (dObj.getMonth() + 1) * 100 + dObj.getDate())
+      : 0;
+    return { dayNum, createdMs };
+  }
+
+  function isNewerTournDate(a, b) {
+    if (a.dayNum !== b.dayNum) return a.dayNum > b.dayNum;
+    return a.createdMs > b.createdMs;
+  }
+
   function computeSingleAwardLeaders(allTournaments, awardType) {
     const counts = {};
     const singleCompleted = (allTournaments || []).filter(
@@ -11838,6 +11865,60 @@ function getRealGoldenBootSVG() {
     return `${leaders.join(" & ")} (${maxVal})`;
   }
 
+  function computeMostSuccessfulDuoText(allTournaments) {
+    const duoCompleted = (allTournaments || []).filter(
+      t => t.status === "completed" && t.format === "tagteam" && t.subMode === "multi" && t.winner
+    );
+    if (duoCompleted.length === 0) return null;
+
+    const duoMap = {};
+    duoCompleted.forEach(t => {
+      const cleanDisplay = String(t.winner || "")
+        .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F]/gu, "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .toUpperCase();
+      if (!cleanDisplay) return;
+
+      // Normalize pair order so "A & B" and "B & A" always count as the same duo
+      const canonicalKey = cleanDisplay
+        .split(/\s*&\s*/)
+        .map(s => s.trim())
+        .filter(Boolean)
+        .sort()
+        .join(" & ");
+
+      const dt = getRecordTournDateParts(t);
+      if (!duoMap[canonicalKey]) {
+        duoMap[canonicalKey] = {
+          displayName: cleanDisplay,
+          count: 1,
+          latestDate: dt
+        };
+      } else {
+        duoMap[canonicalKey].count += 1;
+        if (isNewerTournDate(dt, duoMap[canonicalKey].latestDate)) {
+          duoMap[canonicalKey].latestDate = dt;
+          duoMap[canonicalKey].displayName = cleanDisplay;
+        }
+      }
+    });
+
+    const rankedDuos = Object.values(duoMap).sort((a, b) => {
+      // 1. Highest number of trophies first
+      if (b.count !== a.count) return b.count - a.count;
+      // 2. Tie-breaker: duo that won the most recent trophy wins
+      if (b.latestDate.dayNum !== a.latestDate.dayNum) {
+        return b.latestDate.dayNum - a.latestDate.dayNum;
+      }
+      return b.latestDate.createdMs - a.latestDate.createdMs;
+    });
+
+    if (rankedDuos.length === 0) return null;
+    const top = rankedDuos[0];
+    return `${top.displayName} (${top.count}-time champions)`;
+  }
+
   function syncJointAwardRecordCards() {
     const allTourns = window.__rankDeltaTournsCache;
     if (!allTourns) {
@@ -11851,7 +11932,8 @@ function getRealGoldenBootSVG() {
 
     const bootLeaderText = computeSingleAwardLeaders(allTourns, "boot");
     const gloveLeaderText = computeSingleAwardLeaders(allTourns, "glove");
-    if (!bootLeaderText && !gloveLeaderText) return;
+    const duoLeaderText = computeMostSuccessfulDuoText(allTourns);
+    if (!bootLeaderText && !gloveLeaderText && !duoLeaderText) return;
 
     const root = document.getElementById("viewArea") || document.body;
     root.querySelectorAll("div, p, span, h3, h4, h5, dt, label").forEach(el => {
@@ -11867,6 +11949,11 @@ function getRealGoldenBootSVG() {
         const valEl = el.nextElementSibling;
         if (valEl && valEl.textContent.trim() !== gloveLeaderText) {
           valEl.textContent = gloveLeaderText;
+        }
+      } else if (duoLeaderText && /^most successful duo$/i.test(txt)) {
+        const valEl = el.nextElementSibling;
+        if (valEl && valEl.textContent.trim() !== duoLeaderText) {
+          valEl.textContent = duoLeaderText;
         }
       }
     });
