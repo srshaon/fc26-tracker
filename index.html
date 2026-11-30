@@ -11798,6 +11798,87 @@ function getRealGoldenBootSVG() {
       setTimeout(tryMountPlayerHonorsShelf, 120);
     }
   }); 
+
+/* ========================================================= */
+  /* 45. SYNC RECORD CARDS WITH JOINT GOLDEN BOOT/GLOVE COUNTS */
+  /* ========================================================= */
+  function computeSingleAwardLeaders(allTournaments, awardType) {
+    const counts = {};
+    const singleCompleted = (allTournaments || []).filter(
+      t => t.status === "completed" && t.format === "single"
+    );
+
+    singleCompleted.forEach(t => {
+      try {
+        const res = awardType === "boot"
+          ? (typeof computeUniversalGoldenBoot === "function" ? computeUniversalGoldenBoot(t) : null)
+          : (typeof computeGoldenGlove === "function" ? computeGoldenGlove(t) : null);
+
+        if (!res || !res.name) return;
+
+        // Split tied winners (e.g., "OSHI & SHAON") so every joint winner gets +1
+        const winners = typeof extractHonorWinnerNames === "function"
+          ? extractHonorWinnerNames(res.name)
+          : String(res.name)
+              .split(/\s*(?:&|,|\/|\+|\band\b)\s*/i)
+              .map(s => s.trim().toUpperCase())
+              .filter(Boolean);
+
+        [...new Set(winners)].forEach(name => {
+          counts[name] = (counts[name] || 0) + 1;
+        });
+      } catch (e) {}
+    });
+
+    const entries = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+    if (entries.length === 0) return null;
+
+    const maxVal = entries[0][1];
+    const leaders = entries.filter(([, c]) => c === maxVal).map(([name]) => name);
+    return `${leaders.join(" & ")} (${maxVal})`;
+  }
+
+  function syncJointAwardRecordCards() {
+    const allTourns = window.__rankDeltaTournsCache;
+    if (!allTourns) {
+      if (typeof ensureHonorsTournamentsLoaded === "function") {
+        ensureHonorsTournamentsLoaded().then(loaded => {
+          if (loaded) syncJointAwardRecordCards();
+        });
+      }
+      return;
+    }
+
+    const bootLeaderText = computeSingleAwardLeaders(allTourns, "boot");
+    const gloveLeaderText = computeSingleAwardLeaders(allTourns, "glove");
+    if (!bootLeaderText && !gloveLeaderText) return;
+
+    const root = document.getElementById("viewArea") || document.body;
+    root.querySelectorAll("div, p, span, h3, h4, h5, dt, label").forEach(el => {
+      if (el.children.length > 0) return;
+      const txt = (el.textContent || "").trim();
+
+      if (bootLeaderText && /^most golden boots?$/i.test(txt)) {
+        const valEl = el.nextElementSibling;
+        if (valEl && valEl.textContent.trim() !== bootLeaderText) {
+          valEl.textContent = bootLeaderText;
+        }
+      } else if (gloveLeaderText && /^most golden gloves?$/i.test(txt)) {
+        const valEl = el.nextElementSibling;
+        if (valEl && valEl.textContent.trim() !== gloveLeaderText) {
+          valEl.textContent = gloveLeaderText;
+        }
+      }
+    });
+  }
+
+  const jointRecordCardObserver = new MutationObserver(() => {
+    syncJointAwardRecordCards();
+  });
+  jointRecordCardObserver.observe(document.body, { childList: true, subtree: true });
+
+  setTimeout(syncJointAwardRecordCards, 1400);
+ 
 </script>
 
 </body>
