@@ -11145,7 +11145,7 @@ async function showNextUpClashModal(tid, data, match, container, activeGroupInde
     }
   }
 
-  function applyAccurateRankingDeltasToDOM() {
+function applyAccurateRankingDeltasToDOM() {
     const viewArea = document.getElementById("viewArea");
     if (!viewArea) return;
 
@@ -11169,20 +11169,21 @@ async function showNextUpClashModal(tid, data, match, container, activeGroupInde
     ths.forEach((th, i) => {
       const lbl = (th.textContent || "").trim().toLowerCase();
       if (lbl === "#" || lbl === "rank") colIdx.rank = i;
-      else if (lbl === "player" || lbl === "duo" || lbl === "team" || lbl === "name") colIdx.name = i;
+      else if (lbl === "player" || lbl === "duo" || lbl === "duos" || lbl === "pair" || lbl === "team" || lbl === "name") colIdx.name = i;
       else if (lbl === "ovr") colIdx.ovr = i;
-      else if (lbl === "p") colIdx.p = i;
-      else if (lbl === "w") colIdx.w = i;
-      else if (lbl === "d") colIdx.d = i;
-      else if (lbl === "l") colIdx.l = i;
+      else if (lbl === "p" || lbl === "played" || lbl === "mp") colIdx.p = i;
+      else if (lbl === "w" || lbl === "wins") colIdx.w = i;
+      else if (lbl === "d" || lbl === "draws") colIdx.d = i;
+      else if (lbl === "l" || lbl === "losses") colIdx.l = i;
       else if (lbl === "gf") colIdx.gf = i;
       else if (lbl === "ga") colIdx.ga = i;
       else if (lbl === "gd") colIdx.gd = i;
-      else if (lbl === "champ" || lbl === "titles") colIdx.champ = i;
-      else if (lbl === "ru") colIdx.ru = i;
+      else if (lbl === "champ" || lbl === "champs" || lbl === "titles" || lbl === "trophies" || lbl === "won" || lbl.includes("🏆")) colIdx.champ = i;
+      else if (lbl === "ru" || lbl === "runner-up" || lbl === "runner up" || lbl === "2nd") colIdx.ru = i;
       else if (lbl === "sf") colIdx.sf = i;
-      else if (lbl === "qf") colIdx.qf = i;
+      else if (lbl === "qf" || lbl === "psf / qf" || lbl === "psf/qf") colIdx.qf = i;
       else if (lbl === "score" || lbl === "pts") colIdx.score = i;
+      else if (lbl === "win%" || lbl === "win %" || lbl === "w%" || lbl.includes("%")) colIdx.winPct = i;
     });
 
     if (colIdx.rank === undefined || colIdx.name === undefined) return;
@@ -11203,7 +11204,7 @@ async function showNextUpClashModal(tid, data, match, container, activeGroupInde
       : allCompleted.filter(t => t.format === "single");
 
     const latestId = modeTourns[0] ? modeTourns[0].id : "none";
-    const renderKey = `${isDuoTab ? "duo" : (isPlacementTab ? "place" : "wins")}_${latestId}_${rows.length}`;
+    const renderKey = `v2_${isDuoTab ? "duo" : (isPlacementTab ? "place" : "wins")}_${latestId}_${rows.length}`;
     if (tbody.dataset.oneTournDeltaKey === renderKey) return;
     tbody.dataset.oneTournDeltaKey = renderKey;
 
@@ -11231,10 +11232,12 @@ async function showNextUpClashModal(tid, data, match, container, activeGroupInde
     const parsedRows = rows.map((tr, i) => {
       const key = extractCleanPlayerNameFromCell(tr.children[colIdx.name], isDuoTab);
       const d = latestDeltaMap[key] || { P: 0, W: 0, D: 0, L: 0, GF: 0, GA: 0, Champ: 0, RU: 0, SF: 0, QF: 0 };
+      const priorStats = prevOvrStatsMap[key] || null;
 
       const currW = numVal(tr, colIdx.w);
       const currD = numVal(tr, colIdx.d);
       const currL = numVal(tr, colIdx.l);
+      const currP = colIdx.p !== undefined ? numVal(tr, colIdx.p) : (currW + currD + currL);
       const currGF = numVal(tr, colIdx.gf);
       const currGA = numVal(tr, colIdx.ga);
       const currChamp = numVal(tr, colIdx.champ);
@@ -11244,26 +11247,32 @@ async function showNextUpClashModal(tid, data, match, container, activeGroupInde
       const currScore = numVal(tr, colIdx.score);
       const currOVR = colIdx.ovr !== undefined ? numVal(tr, colIdx.ovr) : 0;
 
+      const prevP = Math.max(0, currP - d.P);
       const prevW = Math.max(0, currW - d.W);
       const prevD = Math.max(0, currD - d.D);
       const prevL = Math.max(0, currL - d.L);
       const prevGF = Math.max(0, currGF - d.GF);
       const prevGA = Math.max(0, currGA - d.GA);
       const prevGD = prevGF - prevGA;
-      const prevChamp = Math.max(0, currChamp - d.Champ);
-      const prevRU = Math.max(0, currRU - d.RU);
+      const prevWinPct = prevP > 0 ? Math.round((prevW / prevP) * 10000) : 0;
+      const prevChamp = colIdx.champ !== undefined
+        ? Math.max(0, currChamp - d.Champ)
+        : (priorStats ? priorStats.Champ : 0);
+      const prevRU = colIdx.ru !== undefined
+        ? Math.max(0, currRU - d.RU)
+        : (priorStats ? priorStats.RU : 0);
       const prevSF = Math.max(0, currSF - d.SF);
       const prevQF = Math.max(0, currQF - d.QF);
       const prevScore = isPlacementTab
         ? Math.max(0, currScore - (d.W + d.Champ * 5 + d.RU * 3 + d.SF * 2 + d.QF))
         : prevW;
 
-      const hadPriorHistory = Boolean(prevOvrStatsMap[key] && prevOvrStatsMap[key].P > 0);
+      const hadPriorHistory = Boolean(priorStats && priorStats.P > 0);
       const playedInLatest = d.P > 0;
 
       return {
         tr, key, currRank: i + 1, currOVR,
-        prevW, prevD, prevL, prevGF, prevGA, prevGD,
+        prevP, prevW, prevD, prevL, prevGF, prevGA, prevGD, prevWinPct,
         prevChamp, prevRU, prevSF, prevQF, prevScore,
         hadPriorHistory, playedInLatest
       };
@@ -11271,7 +11280,7 @@ async function showNextUpClashModal(tid, data, match, container, activeGroupInde
 
     // Rank everyone by their exact stats immediately BEFORE the single newest tournament
     const prevSorted = [...parsedRows].sort((a, b) => {
-      // Debutants (no history prior to latest tournament) go below established players
+      // Debutants (no history prior to latest tournament) go below established entries
       if (a.hadPriorHistory !== b.hadPriorHistory) return a.hadPriorHistory ? -1 : 1;
 
       if (isPlacementTab) {
@@ -11282,8 +11291,20 @@ async function showNextUpClashModal(tid, data, match, container, activeGroupInde
           || (a.currRank - b.currRank);
       }
 
-      if (isDuoTab && colIdx.score !== undefined) {
-        return (b.prevScore - a.prevScore) || (b.prevW - a.prevW) || (b.prevGD - a.prevGD) || (a.currRank - b.currRank);
+      if (isDuoTab) {
+        if (colIdx.score !== undefined) {
+          return (b.prevScore - a.prevScore)
+            || (b.prevChamp - a.prevChamp)
+            || (b.prevW - a.prevW)
+            || (b.prevWinPct - a.prevWinPct)
+            || (a.currRank - b.currRank);
+        }
+        // Tag-Team Duos actual hierarchy: Wins -> Titles -> Win % -> Runner-Up -> Current Order
+        return (b.prevW - a.prevW)
+          || (b.prevChamp - a.prevChamp)
+          || (b.prevWinPct - a.prevWinPct)
+          || (b.prevRU - a.prevRU)
+          || (a.currRank - b.currRank);
       }
 
       return (b.prevW - a.prevW)
@@ -11318,7 +11339,6 @@ async function showNextUpClashModal(tid, data, match, container, activeGroupInde
       // 2. OVR Change Badge (OVR column)
       if (colIdx.ovr !== undefined) {
         if (!item.playedInLatest || !item.hadPriorHistory) {
-          // Didn't play in the newest tournament (or brand-new debut) -> OVR unchanged
           replaceCellDeltaBadge(item.tr.children[colIdx.ovr], 0, "-");
         } else {
           const estCurr = estimateCompositeOvr(currOvrStatsMap[item.key]);
