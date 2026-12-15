@@ -146,14 +146,18 @@
   .fut-silver { background: linear-gradient(135deg, #e0e0e0 0%, #9e9e9e 100%); color: #212121; }
   .fut-bronze { background: linear-gradient(135deg, #c79061 0%, #8d5524 100%); color: #2a1505; }
 
+  /* 🔥 Fire ring: flickers and lifts in time with the flame icon */
   .streak-fire .player-avatar-circle,
   .streak-fire .player-avatar-placeholder {
-    border-color: #ff5722 !important; box-shadow: 0 0 0 2px #ff5722, 0 0 16px rgba(255, 87, 34, 0.75) !important;
-    animation: fireBreath 2s ease-in-out infinite alternate;
+    border-color: #ff5722 !important;
+    animation: fireRing 1.8s ease-in-out infinite;
   }
-  @keyframes fireBreath {
-    from { box-shadow: 0 0 0 2px #ff5722, 0 0 10px rgba(255, 87, 34, 0.5); }
-    to { box-shadow: 0 0 0 2.5px #ff9800, 0 0 20px rgba(255, 152, 0, 0.9); }
+  @keyframes fireRing {
+    0%   { box-shadow: 0 0 0 2px #ff5722, 0 1px 8px 1px rgba(255, 87, 34, 0.55), 0 0 14px rgba(255, 152, 0, 0.35); filter: brightness(1); }
+    25%  { box-shadow: 0 0 0 2.5px #ff7a1a, 0 -3px 14px 2px rgba(255, 120, 20, 0.8), 0 -6px 22px rgba(255, 193, 7, 0.45); filter: brightness(1.08); }
+    50%  { box-shadow: 0 0 0 3px #ffb300, 0 -6px 20px 4px rgba(255, 160, 0, 0.95), 0 -10px 30px rgba(255, 235, 59, 0.55); filter: brightness(1.15); }
+    75%  { box-shadow: 0 0 0 2.5px #ff7a1a, 0 -3px 14px 2px rgba(255, 120, 20, 0.8), 0 -6px 22px rgba(255, 193, 7, 0.45); filter: brightness(1.06); }
+    100% { box-shadow: 0 0 0 2px #ff5722, 0 1px 8px 1px rgba(255, 87, 34, 0.55), 0 0 14px rgba(255, 152, 0, 0.35); filter: brightness(1); }
   }
 
   .streak-ice .player-avatar-circle,
@@ -165,8 +169,27 @@
     from { box-shadow: 0 0 0 2px #00e5ff, 0 0 8px rgba(0, 229, 255, 0.4); }
     to { box-shadow: 0 0 0 2.5px #80d8ff, 0 0 18px rgba(128, 216, 255, 0.85); }
   }
-  .streak-icon { font-size: 11px; margin-left: 2px; vertical-align: middle; }
 
+  .streak-icon { font-size: 11px; margin-left: 2px; vertical-align: middle; display: inline-block; }
+
+  /* 🔥 Flame icon: rises and falls slowly with a flicker */
+  .streak-icon-fire {
+    font-size: 15px;
+    transform-origin: 50% 100%;
+    filter: drop-shadow(0 0 4px rgba(255, 120, 0, 0.9));
+    animation: flameRise 1.8s ease-in-out infinite;
+  }
+  @keyframes flameRise {
+    0%   { transform: translateY(1px)  scale(1, 0.92)    rotate(-3deg); }
+    25%  { transform: translateY(-2px) scale(1.08, 1.15) rotate(2deg); }
+    50%  { transform: translateY(-5px) scale(0.96, 1.28) rotate(-2deg); }
+    75%  { transform: translateY(-2px) scale(1.06, 1.1)  rotate(3deg); }
+    100% { transform: translateY(1px)  scale(1, 0.92)    rotate(-3deg); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .streak-icon-fire, .streak-fire .player-avatar-circle, .streak-fire .player-avatar-placeholder { animation: none; }
+  }
+ 
   /* Profile Screen Fixed 3D Card */
   .holo-card-stage {
     perspective: 1200px;
@@ -4443,7 +4466,7 @@ function computePlayerOVR(playerName) {
     const futHtml = !name.includes(" & ") ? renderFutBadge(name) : "";
     let streakEmoji = "";
     if (visuals.length === 1 && visuals[0].streak) {
-      streakEmoji = visuals[0].streak === "fire" ? `<span class="streak-icon" title="On Fire: 3+ win streak">🔥</span>` : `<span class="streak-icon" title="Ice Cold: 3+ match slump">❄️</span>`;
+      streakEmoji = visuals[0].streak === "fire" ? `<span class="streak-icon streak-icon-fire" title="On Fire: 3+ win streak">🔥</span>` : `<span class="streak-icon" title="Ice Cold: 3+ match slump">❄️</span>`;
     }
 
     return `<div class="player-badge-col">${avatarsHtml}<span ${clickAttr}>${futHtml}${name}${streakEmoji}</span></div>`;
