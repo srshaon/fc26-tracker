@@ -298,6 +298,27 @@
     line-height: 1;
     filter: drop-shadow(0 0 6px rgba(255, 215, 0, 0.9));
   }
+   .holo-avatar-wrap:has(.holo-ring) { width: 170px; height: 170px; margin-top: -4px; }
+  .holo-ring { position: absolute; left: 50%; top: 50%; width: 170px; height: 170px; margin: -85px 0 0 -85px; pointer-events: none; }
+  .holo-ring::before { content: ""; position: absolute; inset: 14px; border-radius: 50%; box-shadow: 0 0 22px 4px rgba(255, 215, 0, 0.22); animation: haloBreath 4s ease-in-out infinite; }
+  .holo-ring-spin { position: absolute; inset: 0; animation: ringSpin 30s linear infinite; }
+  .holo-orb { position: absolute; left: 50%; top: 50%; width: 0; height: 0; transform: rotate(var(--a)) translateY(-74px); animation: orbIn 1.2s cubic-bezier(.2, .9, .3, 1.25) backwards; animation-delay: calc(var(--i) * var(--step)); }
+  .holo-glyph { --glow: 255, 215, 0; position: absolute; width: var(--w); height: var(--w); left: calc(var(--w) / -2); top: calc(var(--w) / -2); pointer-events: auto; filter: drop-shadow(0 0 3px rgba(var(--glow), 0.55)); animation: orbTwinkle max(2.4s, calc(var(--n) * 160ms)) ease-in-out infinite; animation-delay: calc(1.8s + var(--i) * 160ms); }
+  .holo-glyph.is-diamond { --glow: 79, 216, 255; width: calc(var(--w) * 1.3); height: calc(var(--w) * 1.3); left: calc(var(--w) * -0.65); top: calc(var(--w) * -0.65); }
+  .holo-glyph svg { display: block; width: 100%; height: 100%; }
+  @keyframes ringSpin { to { transform: rotate(360deg); } }
+  @keyframes orbIn {
+    from { transform: rotate(calc(var(--a) - 140deg)) translateY(0) scale(0.2); opacity: 0; }
+    to   { transform: rotate(var(--a)) translateY(-74px) scale(1); opacity: 1; }
+  }
+  @keyframes orbTwinkle {
+    0%, 16%, 100% { transform: scale(1); filter: drop-shadow(0 0 3px rgba(var(--glow), 0.55)); }
+    7% { transform: scale(1.4); filter: drop-shadow(0 0 10px rgba(var(--glow), 1)); }
+  }
+  @keyframes haloBreath { 0%, 100% { opacity: 0.55; transform: scale(1); } 50% { opacity: 1; transform: scale(1.05); } }
+  @media (prefers-reduced-motion: reduce) {
+    .holo-ring::before, .holo-ring-spin, .holo-orb, .holo-glyph { animation: none; }
+  }
   .holo-avatar-wrap {
     margin-top: -4px;
     position: relative;
@@ -306,7 +327,7 @@
     align-items: center;
     justify-content: center;
     transform: translateZ(32px);
-  }
+  } 
   .holo-avatar-wrap .player-avatar-circle {
     box-shadow: 0 0 20px rgba(0, 230, 118, 0.4), 0 8px 18px rgba(0, 0, 0, 0.8) !important;
   }
@@ -7948,8 +7969,17 @@ function computeGoldenBoot(data) {
 
     let starsHtml = "";
     if (totalCountedChamps > 0) {
-      const starIcons = Array.from({ length: totalCountedChamps }, () => `<span class="holo-star">★</span>`).join("");
-      starsHtml = `<div class="holo-stars-row" title="${totalCountedChamps}x Title Winner">${starIcons}</div>`;
+      const T = totalCountedChamps;
+      const diamonds = T > 16 ? Math.floor(T / 10) : 0;
+      const stars = T > 16 ? T % 10 : T;
+      const symbols = [...Array(diamonds).fill("d"), ...Array(stars).fill("s")];
+      const N = symbols.length;
+      const starSvg = `<svg viewBox="0 0 20 20" aria-hidden="true"><polygon fill="#ffd700" points="10,1.5 12.12,7.59 18.56,7.72 13.42,11.61 15.29,17.78 10,14.1 4.71,17.78 6.58,11.61 1.44,7.72 7.88,7.59"/></svg>`;
+      const diamondSvg = `<svg viewBox="0 0 20 20" aria-hidden="true"><polygon fill="#4fd8ff" points="5,2 15,2 19,8 10,19 1,8"/><polygon fill="#bff5ff" points="5,2 15,2 13,8 7,8"/><polygon fill="#2bb8e6" points="1,8 7,8 10,19"/><polygon fill="#2bb8e6" points="19,8 13,8 10,19"/><polygon fill="#7eeaff" points="7,8 13,8 10,19"/></svg>`;
+      const orbs = symbols.map((t, i) =>
+        `<span class="holo-orb" style="--i:${i}; --a:${(360 / N) * i}deg;"><span class="holo-glyph ${t === "d" ? "is-diamond" : "is-star"}" title="${T}x Title Winner${t === "d" ? " (diamond = 10 titles)" : ""}">${t === "d" ? diamondSvg : starSvg}</span></span>`
+      ).join("");
+      starsHtml = `<div class="holo-ring" style="--n:${N}; --w:${N > 16 ? 12 : 16}px; --step:${Math.min(70, Math.round(1000 / N))}ms;"><div class="holo-ring-spin">${orbs}</div></div>`;
     }
 
     const avatarCircleHtml = photo
