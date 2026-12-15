@@ -5928,6 +5928,7 @@ function computePlayerOVR(playerName) {
       <div class="options" id="styleOptions">
         <button class="option-btn" data-v="group">Group based</button>
         <button class="option-btn" data-v="roundrobin">Round-robin</button>
+        ${(sel.format === "tagteam" && sel.subMode === "multi") ? '<button class="option-btn" data-v="roundrobin_ha">Round-robin Home &amp; Away (each team plays twice)</button>' : ""}
       </div>
       <div style="margin-top:10px;">
         <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-weight:bold;">
@@ -6024,6 +6025,12 @@ function computePlayerOVR(playerName) {
     return matches;
   }
 
+  function roundRobinHomeAway(names) {
+    const leg1 = roundRobinMatches(names).map(m => ({ ...m, leg: 1 }));
+    const leg2 = leg1.map(m => ({ sideA: m.sideB, sideB: m.sideA, scoreA: null, scoreB: null, leg: 2 }));
+    return leg1.concat(leg2);
+  }
+
   async function saveTournament() {
     const statusEl = document.getElementById("createStatus");
     if (!sel.format) { statusEl.textContent = "Select a format."; return; }
@@ -6084,8 +6091,9 @@ function computePlayerOVR(playerName) {
     }
     if (!bracketStyle) { statusEl.textContent = "Choose a bracket style for " + names.length + " participants."; return; }
     let matches = [], groupsData = null;
-    if (bracketStyle === "roundrobin") {
-      matches = roundRobinMatches(names).map((m, i) => ({ ...m, id: "m" + i, groupIndex: null }));
+    if (bracketStyle === "roundrobin" || bracketStyle === "roundrobin_ha") {
+      const rrList = bracketStyle === "roundrobin_ha" ? roundRobinHomeAway(names) : roundRobinMatches(names);
+      matches = rrList.map((m, i) => ({ ...m, id: "m" + i, groupIndex: null }));
     } else {
       if (!groups.length || groups.some(g => g.length !== names.length / groupCount)) { statusEl.textContent = "Finish assigning all groups first."; return; }
       groupsData = groups.map(g => ({ members: g }));
@@ -6335,6 +6343,7 @@ function computePlayerOVR(playerName) {
     if (opt === 2) return isGrouped ? 3 : 6;
     if (opt === 3) return isGrouped ? 4 : 8;
     if (opt === "eliminator") return 3;
+    if (opt === "prefinal") return 3;
     return 0;
   }
 
@@ -6613,6 +6622,7 @@ data.matches.forEach((m, idx) => {
         });
         row.appendChild(btn);
       }
+      if (m.leg) row.insertAdjacentHTML("afterbegin", '<div style="font-size:10px; color:var(--text-muted); margin-bottom:2px;">' + (m.leg === 2 ? "&#128257; Return leg (2nd meeting)" : "Leg 1 (1st meeting)") + '</div>');
       matchesDiv.appendChild(row);
     });
 
@@ -6799,6 +6809,7 @@ data.matches.forEach((m, idx) => {
     const eliminatorOption = directCount === 4 ? "<button class='option-btn' data-v='eliminator'>Elemmenator System (IPL-style)</button>" : "";
     const top2FinalOption = "<button class='option-btn' data-v='final_only'>Top 2 straight to Final</button>";
 
+    const preFinalOption = (data.format === "tagteam" && data.subMode === "multi" && !data.groups && totalSideCount(data) === 4) ? "<button class='option-btn' data-v='prefinal'>1st straight to Final, 2nd vs 3rd Pre-final</button>" : "";
     setup.innerHTML = (isChange ? "" : "<h3>Set up knockout stage</h3>") + 
       "<div class='options'>" +
         "<button class='option-btn' data-v='1'>Option 1: top teams straight to semis</button>" +
@@ -6806,6 +6817,7 @@ data.matches.forEach((m, idx) => {
         qfOption + 
         eliminatorOption + 
         top2FinalOption +
+        preFinalOption +
       "</div><div id='eliminatorExplain'></div><p class='status-msg'></p>";
     appendTo.appendChild(setup);
     setup.querySelector(".options").addEventListener("click", async (e) => {
@@ -6842,7 +6854,7 @@ data.matches.forEach((m, idx) => {
         await updateDoc(doc(db, "tournaments", tid), { previousKnockout: data.knockout });
       }
 
-      const selectedOption = e.target.dataset.v === "final_only" ? "final_only" : parseInt(e.target.dataset.v, 10);
+      const selectedOption = (e.target.dataset.v === "final_only" || e.target.dataset.v === "prefinal") ? e.target.dataset.v : parseInt(e.target.dataset.v, 10);
       await generateKnockout(tid, data, selectedOption);
       refreshTournamentCard(tid, outerContainer || appendTo);
     });
@@ -6904,6 +6916,17 @@ data.matches.forEach((m, idx) => {
 
   async function generateKnockout(tid, data, option) {
     const stages = [];
+
+    // --- Option: 1st straight to Final, 2nd vs 3rd Pre-final (4-team tag team multi) ---
+    if (option === "prefinal") {
+      const allNames = [...new Set(data.matches.flatMap(m => [m.sideA, m.sideB]))];
+      const top3 = computeStandings(allNames, data.matches, data.pointsSystem).slice(0, 3).map(r => r.name);
+      if (top3.length < 3) { showToast("Need at least 3 teams in the standings for this format.", "error"); return; }
+      stages.push({ name: "Pre-final", matches: [{ id: "p0", sideA: top3[1], sideB: top3[2], scoreA: null, scoreB: null }] });
+      stages.push({ name: "Final", matches: [{ id: "f0", sideA: top3[0], sideB: "TBD (pre-final winner)", scoreA: null, scoreB: null }] });
+      await updateDoc(doc(db, "tournaments", tid), { knockout: { option: "prefinal", stages } });
+      return;
+    }
 
     // --- Option: Top 2 straight to Final ---
     if (option === "final_only") {
